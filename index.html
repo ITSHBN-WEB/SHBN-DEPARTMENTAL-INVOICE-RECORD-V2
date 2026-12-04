@@ -728,11 +728,6 @@
             <button data-dept="CONSIGNMENT">Consignment</button>
           </div>
           <input type="text" id="admin-completed-search" class="uc" placeholder="SEARCH INV / ODO NO...">
-          <div class="bucket-row">
-            <button data-abucket="10" class="active">Last 10 days</button>
-            <button data-abucket="30">Last 30 days</button>
-            <button data-abucket="60">60 days+</button>
-          </div>
           <div class="list-toggle-row">
             <button class="btn btn-ghost btn-small" id="btn-toggle-admin-completed">Hide List</button>
           </div>
@@ -1026,16 +1021,6 @@ document.querySelectorAll(".bucket-row button[data-bucket]").forEach(btn => {
     btn.classList.add("active");
     currentBucket = btn.dataset.bucket;
     renderCompletedList();
-  });
-});
-
-let currentAdminBucket = "10";
-document.querySelectorAll(".bucket-row button[data-abucket]").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".bucket-row button[data-abucket]").forEach(b=>b.classList.remove("active"));
-    btn.classList.add("active");
-    currentAdminBucket = btn.dataset.abucket;
-    renderAdminCompletedList();
   });
 });
 
@@ -1431,6 +1416,7 @@ function renderCompletedList(){
    ========================================================= */
 let activeRow = null;
 let editMode = false;
+let adminEditing = false;   // true when the modal was opened from Admin to amend a COMPLETED record
 
 function setDetailSubDeptField(mainDept, subDeptValue){
   const sel = document.getElementById("d-sub-dept-select");
@@ -1475,15 +1461,27 @@ function openDetail(row){
   const isCompletedView = row.status === "COMPLETED";
   document.getElementById("btn-complete").style.display = isCompletedView ? "none" : "";
   document.getElementById("btn-save-changes").style.display = "none";
-  document.getElementById("btn-edit-toggle").style.display = isCompletedView ? "none" : "";
+  document.getElementById("btn-edit-toggle").style.display = (isCompletedView && !adminEditing) ? "none" : "";
+  if(adminEditing) document.getElementById("d-keyinby").readOnly = true;
 
   document.getElementById("detail-backdrop").classList.add("active");
 }
 
-document.getElementById("btn-close-detail").addEventListener("click", () => {
+function closeDetail(){
   document.getElementById("detail-backdrop").classList.remove("active");
   activeRow = null;
-});
+  adminEditing = false;
+  document.getElementById("d-keyinby").readOnly = false;
+}
+document.getElementById("btn-close-detail").addEventListener("click", closeDetail);
+
+// Admin → Edit on a completed record: opens the same detail modal already in
+// edit mode (including Key In By), saved through the same updateEntry call.
+function openAdminEdit(row){
+  adminEditing = true;
+  openDetail(row);
+  document.getElementById("btn-edit-toggle").click();
+}
 
 // If the Main Department is changed while editing, swap the sub-department
 // control to match (dropdown for the fixed 3, free-text for Consignment).
@@ -1509,6 +1507,7 @@ function revertDetailFieldsFromActiveRow(){
   document.getElementById("d-carton").value = activeRow.total_carton ?? "";
   document.getElementById("d-amount").dataset.raw = activeRow.total_amount ?? "";
   document.getElementById("d-recordby").value = activeRow.record_by || "";
+  document.getElementById("d-keyinby").value = activeRow.key_in_by || "";
 }
 
 document.getElementById("btn-edit-toggle").addEventListener("click", () => {
@@ -1522,6 +1521,7 @@ document.getElementById("btn-edit-toggle").addEventListener("click", () => {
   editableTextIds.forEach(id => document.getElementById(id).readOnly = !editMode);
   document.getElementById("d-main-dept").disabled = !editMode;
   document.getElementById("d-date-received").readOnly = !editMode;
+  if(adminEditing) document.getElementById("d-keyinby").readOnly = !editMode;
 
   const mainDeptVal = document.getElementById("d-main-dept").value;
   document.getElementById("d-sub-dept-select").disabled = !editMode || (mainDeptVal === "CONSIGNMENT");
@@ -1571,6 +1571,12 @@ document.getElementById("btn-save-changes").addEventListener("click", async () =
   const carton = document.getElementById("d-carton").value;
   const amountEl = document.getElementById("d-amount");
   const amount = amountEl.value;
+  const keyInBy = document.getElementById("d-keyinby").value.trim();
+  if(adminEditing && !keyInBy){
+    msg.className = "msg error";
+    msg.textContent = "Key In By cannot be empty for a completed record.";
+    return;
+  }
 
   msg.className = "msg";
   msg.textContent = "Saving...";
@@ -1587,7 +1593,8 @@ document.getElementById("btn-save-changes").addEventListener("click", async () =
       date_received: dateReceived,
       total_carton: carton === "" ? null : Number(carton),
       total_amount: amount === "" ? null : Number(amount),
-      record_by: recordby
+      record_by: recordby,
+      ...(adminEditing ? { key_in_by: keyInBy } : {})
     });
   } catch(err){
     msg.className = "msg error"; msg.textContent = "Error: "+err.message; return;
@@ -1606,6 +1613,7 @@ document.getElementById("btn-save-changes").addEventListener("click", async () =
   activeRow.total_carton = carton === "" ? "" : Number(carton);
   activeRow.total_amount = amount === "" ? "" : Number(amount);
   activeRow.record_by = recordby;
+  if(adminEditing){ activeRow.key_in_by = keyInBy; document.getElementById("d-keyinby").readOnly = true; }
   const editableTextIds = ["d-supplier","d-inv","d-po","d-carton","d-recordby"];
   editableTextIds.forEach(id => document.getElementById(id).readOnly = true);
   document.getElementById("d-main-dept").disabled = true;
@@ -1616,7 +1624,12 @@ document.getElementById("btn-save-changes").addEventListener("click", async () =
   amountEl.type = "text";
   amountEl.value = formatMoney(amountEl.dataset.raw);
   document.getElementById("btn-save-changes").style.display = "none";
-  loadPending();
+  if(adminEditing){
+    renderAdminCompletedList();     // rows were updated in place
+    loadAdminCompleted();
+  } else {
+    loadPending();
+  }
 });
 
 document.getElementById("btn-complete").addEventListener("click", async () => {
@@ -1694,7 +1707,9 @@ document.querySelectorAll("#admin-completed-dept-row button").forEach(btn => {
 });
 document.getElementById("admin-completed-search").addEventListener("input", (e) => {
   adminCompletedSearchTerm = e.target.value.trim();
-  renderAdminCompletedList();
+  renderAdminCompletedList();                 // instant feedback (hint / dept view)
+  clearTimeout(adminSearchTimer);
+  adminSearchTimer = setTimeout(runAdminCompletedSearch, 300);
 });
 
 document.getElementById("btn-toggle-admin-pending").addEventListener("click", (e) => {
@@ -1750,6 +1765,11 @@ function renderAdminPendingList(){
   filtered.forEach(row => box.appendChild(renderAdminRow(row)));
 }
 
+let adminSearchResults = [];
+let adminSearchLimited = false;
+let adminSearchSeq = 0;
+let adminSearchTimer = null;
+
 async function loadAdminCompleted(){
   const empty = document.getElementById("admin-completed-empty");
   let resp;
@@ -1761,24 +1781,49 @@ async function loadAdminCompleted(){
   renderAdminCompletedList();
 }
 
+// Searching goes to the server so it finds completed invoices of ANY age,
+// not just the recent ones already loaded for the department view.
+async function runAdminCompletedSearch(){
+  const term = adminCompletedSearchTerm;
+  const seq = ++adminSearchSeq;
+  if(term.length < 2){
+    adminSearchResults = []; adminSearchLimited = false;
+    renderAdminCompletedList();
+    return;
+  }
+  const empty = document.getElementById("admin-completed-empty");
+  empty.style.display = "block"; empty.textContent = "Searching...";
+  let resp;
+  try{
+    resp = await callApi("searchCompleted", { term });
+  } catch(err){
+    if(seq !== adminSearchSeq) return;
+    empty.style.display = "block"; empty.textContent = "Error: " + err.message; return;
+  }
+  if(seq !== adminSearchSeq) return;   // a newer search has superseded this one
+  if(!resp.success){ empty.style.display = "block"; empty.textContent = "Error: " + (resp.error || ""); return; }
+  adminSearchResults = resp.data || [];
+  adminSearchLimited = !!resp.limited;
+  renderAdminCompletedList();
+}
+
 function renderAdminCompletedList(){
   const box = document.getElementById("admin-completed-list");
   const empty = document.getElementById("admin-completed-empty");
   box.innerHTML = "";
 
-  if(!currentAdminCompletedDept && !adminCompletedSearchTerm){
+  const searching = adminCompletedSearchTerm.length >= 2;
+  if(!currentAdminCompletedDept && !searching){
     empty.style.display = "block";
-    empty.textContent = "Select a department above, or search by Inv / ODO No.";
+    empty.textContent = adminCompletedSearchTerm
+      ? "Type at least 2 characters to search by Inv / ODO No."
+      : "Select a department above, or search by Inv / ODO No.";
     return;
   }
 
-  let filtered = allAdminCompletedRows.filter(r => within90(r.completed_at) && bucketMatch(r.completed_at, currentAdminBucket));
+  let filtered = searching ? adminSearchResults : allAdminCompletedRows;
   if(currentAdminCompletedDept){
     filtered = filtered.filter(r => r.main_department === currentAdminCompletedDept);
-  }
-  if(adminCompletedSearchTerm){
-    const term = adminCompletedSearchTerm.toUpperCase();
-    filtered = filtered.filter(r => String(r.inv_odo_no ?? "").toUpperCase().includes(term));
   }
 
   if(filtered.length === 0){
@@ -1788,6 +1833,12 @@ function renderAdminCompletedList(){
   }
   empty.style.display = "none";
   filtered.forEach(row => box.appendChild(renderAdminRow(row)));
+  if(searching && adminSearchLimited){
+    const note = document.createElement("div");
+    note.className = "empty-note";
+    note.textContent = "Showing the first 100 matches — type more of the number to narrow it down.";
+    box.appendChild(note);
+  }
 }
 
 function renderAdminRow(row){
@@ -1800,10 +1851,13 @@ function renderAdminRow(row){
     </div>
     <div style="display:flex; align-items:center; gap:10px;">
       <span class="stamp ${row.status === 'COMPLETED' ? 'completed' : 'pending'}">${escapeHtml(row.status)}</span>
-      <button class="btn btn-danger btn-small">Delete</button>
+      ${row.status === 'COMPLETED' ? '<button class="btn btn-ghost btn-small" data-act="edit">Edit</button>' : ''}
+      <button class="btn btn-danger btn-small" data-act="delete">Delete</button>
     </div>
   `;
-  div.querySelector("button").addEventListener("click", () => openDeleteConfirm(row));
+  div.querySelector('[data-act="delete"]').addEventListener("click", () => openDeleteConfirm(row));
+  const editBtn = div.querySelector('[data-act="edit"]');
+  if(editBtn) editBtn.addEventListener("click", () => openAdminEdit(row));
   return div;
 }
 
@@ -1839,6 +1893,7 @@ document.getElementById("btn-do-delete").addEventListener("click", async () => {
   rowToDelete = null;
   loadAdminPending();
   loadAdminCompleted();
+  if(adminCompletedSearchTerm.length >= 2) runAdminCompletedSearch();
 });
 
 /* =========================================================
