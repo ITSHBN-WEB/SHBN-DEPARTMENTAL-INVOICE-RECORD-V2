@@ -235,6 +235,23 @@ async function listCompleted(pool, monthsBack) {
 
 // Used for both the Admin Printable Report (mainDept/subDept omitted)
 // and the Invoice Summary tab (both supplied).
+// Admin: find completed invoices by Inv/ODO No across ALL history (no date
+// window). Partial match, case-insensitive; capped so a very short search
+// can't return thousands of rows.
+async function searchCompleted(pool, term) {
+  const t = String(term || '').trim();
+  if (t.length < 2) return { success: true, data: [], limited: false };
+  const escaped = t.replace(/[\\%_]/g, m => '\\' + m);
+  const { rows } = await pool.query(
+    `SELECT ${SELECT_COLUMNS} FROM invoices
+     WHERE status = 'COMPLETED' AND inv_odo_no ILIKE $1
+     ORDER BY completed_at DESC NULLS LAST
+     LIMIT 101`,
+    ['%' + escaped + '%']
+  );
+  return { success: true, data: rows.slice(0, 100).map(rowToObject), limited: rows.length > 100 };
+}
+
 async function listReport(pool, startDate, endDate, mainDept, subDept) {
   if (!startDate || !endDate) {
     return { success: false, error: 'Both a start and end date are required.' };
@@ -260,7 +277,8 @@ async function updateEntry(pool, body) {
       `UPDATE invoices SET
          supplier = $1, main_department = $2, sub_department = $3,
          inv_odo_no = $4, po_no = $5, date_received = $6,
-         total_carton = $7, total_amount = $8, record_by = $9
+         total_carton = $7, total_amount = $8, record_by = $9,
+         key_in_by = COALESCE($11, key_in_by)
        WHERE id = $10`,
       [
         body.supplier || '',
@@ -272,7 +290,8 @@ async function updateEntry(pool, body) {
         (body.total_carton === '' || body.total_carton == null) ? null : Number(body.total_carton),
         (body.total_amount === '' || body.total_amount == null) ? null : Number(body.total_amount),
         body.record_by || '',
-        body.id
+        body.id,
+        body.key_in_by ? String(body.key_in_by) : null   // only sent when Admin amends a completed record
       ]
     );
     if (rowCount === 0) return { success: false, error: 'Record not found' };
@@ -348,6 +367,7 @@ module.exports = async (req, res) => {
       case 'newEntries':     result = await newEntries(pool, body); break;
       case 'listPending':    result = await listPending(pool); break;
       case 'listCompleted':  result = await listCompleted(pool, body.monthsBack); break;
+      case 'searchCompleted': result = await searchCompleted(pool, body.term); break;
       case 'listReport':     result = await listReport(pool, body.startDate, body.endDate); break;
       case 'listSummary':    result = await listReport(pool, body.startDate, body.endDate, body.mainDepartment, body.subDepartment); break;
       case 'updateEntry':    result = await updateEntry(pool, body); break;
