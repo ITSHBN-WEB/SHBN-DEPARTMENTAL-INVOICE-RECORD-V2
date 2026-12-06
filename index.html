@@ -750,44 +750,6 @@
             <div class="empty-note" id="admin-completed-empty" style="display:none;">Select a department above, or search by Inv / ODO No.</div>
           </div>
         </div>
-
-        <div class="card no-print">
-          <h2 class="section-title">Printable Report</h2>
-          <div class="report-controls">
-            <div>
-              <label>From Date</label>
-              <input type="date" id="report-start">
-            </div>
-            <div>
-              <label>To Date</label>
-              <input type="date" id="report-end">
-            </div>
-            <div>
-              <button class="btn btn-primary" id="btn-generate-report">Generate Report</button>
-            </div>
-          </div>
-          <div class="msg" id="report-msg"></div>
-        </div>
-
-        <div class="card printable-area" id="report-print-area" style="display:none;">
-          <div class="report-heading">
-            <h3>SHBN Departmental Invoice Report</h3>
-            <div class="report-range-label" id="report-range-label"></div>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Date</th><th>Supplier</th><th>Main Dept</th><th>Sub Dept</th>
-                <th>Inv/ODO No</th><th>PO No</th><th>Carton</th><th>Amount</th>
-                <th>Record By</th><th>Key In By</th><th>Date Key In</th><th>Status</th>
-              </tr>
-            </thead>
-            <tbody id="report-tbody"></tbody>
-          </table>
-          <div class="actions-row no-print" style="margin-top:16px;">
-            <button class="btn btn-ghost" id="btn-print-report">Print Report</button>
-          </div>
-        </div>
       </div>
     </section>
 
@@ -1937,81 +1899,6 @@ document.getElementById("btn-do-delete").addEventListener("click", async () => {
   loadAdminPending();
   loadAdminCompleted();
   if(adminCompletedSearchTerm.length >= 2) runAdminCompletedSearch();
-});
-
-/* =========================================================
-   PRINTABLE REPORT (Admin)
-   ========================================================= */
-document.getElementById("btn-generate-report").addEventListener("click", async () => {
-  const start = document.getElementById("report-start").value;
-  const end = document.getElementById("report-end").value;
-  const msg = document.getElementById("report-msg");
-
-  if(!start || !end){
-    msg.className = "msg error";
-    msg.textContent = "Please select both a From Date and To Date.";
-    return;
-  }
-  if(start > end){
-    msg.className = "msg error";
-    msg.textContent = "From Date must be on or before To Date.";
-    return;
-  }
-
-  msg.className = "msg";
-  msg.textContent = "Generating report...";
-
-  let resp;
-  try{
-    resp = await callApi("listReport", { startDate: start, endDate: end });
-  } catch(err){
-    msg.className = "msg error"; msg.textContent = "Error: " + err.message; return;
-  }
-  if(!resp.success){
-    msg.className = "msg error"; msg.textContent = "Error: " + (resp.error || "");
-    return;
-  }
-  msg.textContent = "";
-  renderReport(resp.data || [], start, end);
-});
-
-function renderReport(rows, start, end){
-  const area = document.getElementById("report-print-area");
-  const tbody = document.getElementById("report-tbody");
-  tbody.innerHTML = "";
-
-  document.getElementById("report-range-label").textContent =
-    `${start} to ${end}  ·  ${rows.length} record(s)  ·  generated ${new Date().toLocaleString()}`;
-
-  if(rows.length === 0){
-    tbody.innerHTML = `<tr><td colspan="12" style="text-align:center;color:var(--muted);">No records found in this range.</td></tr>`;
-  } else {
-    rows.forEach(row => {
-      const tr = document.createElement("tr");
-      const statusClass = row.status === "COMPLETED" ? "status-completed" : "status-pending";
-      tr.innerHTML = `
-        <td>${escapeHtml(row.date)}</td>
-        <td>${escapeHtml(row.supplier)}</td>
-        <td>${escapeHtml(row.main_department)}</td>
-        <td>${escapeHtml(row.sub_department)}</td>
-        <td>${escapeHtml(row.inv_odo_no)}</td>
-        <td>${escapeHtml(row.po_no)}</td>
-        <td>${row.total_carton === "" || row.total_carton == null ? "-" : row.total_carton}</td>
-        <td>${formatMoney(row.total_amount)}</td>
-        <td>${escapeHtml(row.record_by)}</td>
-        <td>${escapeHtml(row.key_in_by) || "-"}</td>
-        <td>${escapeHtml(row.date_key_in) || "-"}</td>
-        <td class="${statusClass}">${escapeHtml(row.status)}</td>
-      `;
-      tbody.appendChild(tr);
-    });
-  }
-  area.style.display = "";
-  area.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
-document.getElementById("btn-print-report").addEventListener("click", () => {
-  window.print();
 });
 
 /* =========================================================
