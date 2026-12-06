@@ -60,6 +60,14 @@ function rowToObject(r) {
   };
 }
 
+// Sub-department groups (from the SUB-DEPARTMENT GROUP sheet). Used so that
+// invoices recorded under the retired EG main department still show up in the
+// Hardline / Softline Invoice Summary according to their sub-department.
+const HARDLINE_SUBS = ['BATTERY','HOUSEHOLD','ELECTRICAL','HARDWARE','CAR ACCESSORIES','STATIONERY',
+  'SPORTS','TOYS','GIFT','FESTIVAL','FURNITURE','GARDENING','LINEN FURNISHING','LUGGAGE'];
+const SOFTLINE_SUBS = ['SLIPPERS','BACK TO SCHOOL','LADIES','GENTS',"GENTS' FOOTWEAR",'BABY / INFANT',
+  'BABY ACCESSORIES','CHILDREN'];
+
 async function newEntry(pool, body) {
   if (!body.date_received) {
     return { success: false, error: 'Date of Received is required.' };
@@ -258,7 +266,16 @@ async function listReport(pool, startDate, endDate, mainDept, subDept) {
   }
   const conditions = [`created_at >= $1::date`, `created_at < ($2::date + interval '1 day')`];
   const params = [startDate, endDate];
-  if (mainDept) { params.push(mainDept); conditions.push(`main_department = $${params.length}`); }
+  if (mainDept) {
+    const group = mainDept === 'HARDLINE' ? HARDLINE_SUBS : mainDept === 'SOFTLINE' ? SOFTLINE_SUBS : null;
+    params.push(mainDept);
+    if (group) {
+      params.push(group);
+      conditions.push(`(main_department = $${params.length - 1} OR (main_department = 'EG' AND sub_department = ANY($${params.length}::text[])))`);
+    } else {
+      conditions.push(`main_department = $${params.length}`);
+    }
+  }
   if (subDept)  { params.push(subDept);  conditions.push(`sub_department = $${params.length}`); }
 
   const { rows } = await pool.query(
