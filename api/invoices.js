@@ -260,7 +260,7 @@ async function searchCompleted(pool, term) {
   return { success: true, data: rows.slice(0, 100).map(rowToObject), limited: rows.length > 100 };
 }
 
-async function listReport(pool, startDate, endDate, mainDept, subDept) {
+async function listReport(pool, startDate, endDate, mainDept, subDept, subDepts) {
   if (!startDate || !endDate) {
     return { success: false, error: 'Both a start and end date are required.' };
   }
@@ -276,7 +276,10 @@ async function listReport(pool, startDate, endDate, mainDept, subDept) {
       conditions.push(`main_department = $${params.length}`);
     }
   }
-  if (subDept)  { params.push(subDept);  conditions.push(`sub_department = $${params.length}`); }
+  if (Array.isArray(subDepts) && subDepts.length) {
+    params.push(subDepts.map(String));
+    conditions.push(`sub_department = ANY($${params.length}::text[])`);
+  } else if (subDept) { params.push(subDept); conditions.push(`sub_department = $${params.length}`); }
 
   const { rows } = await pool.query(
     `SELECT ${SELECT_COLUMNS} FROM invoices WHERE ${conditions.join(' AND ')} ORDER BY created_at ASC`,
@@ -386,7 +389,7 @@ module.exports = async (req, res) => {
       case 'listCompleted':  result = await listCompleted(pool, body.monthsBack); break;
       case 'searchCompleted': result = await searchCompleted(pool, body.term); break;
       case 'listReport':     result = await listReport(pool, body.startDate, body.endDate); break;
-      case 'listSummary':    result = await listReport(pool, body.startDate, body.endDate, body.mainDepartment, body.subDepartment); break;
+      case 'listSummary':    result = await listReport(pool, body.startDate, body.endDate, body.mainDepartment, body.subDepartment, body.subDepartments); break;
       case 'updateEntry':    result = await updateEntry(pool, body); break;
       case 'completeEntry':  result = await completeEntry(pool, body); break;
       case 'deleteEntry':    result = await deleteEntry(pool, body); break;
