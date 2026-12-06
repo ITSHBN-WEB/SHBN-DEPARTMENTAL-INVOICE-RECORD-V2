@@ -159,6 +159,17 @@
   .btn-small{ padding:6px 12px; font-size:0.78rem; }
 
   .hidden{ display:none !important; }
+  .chip-tools{ display:flex; align-items:center; gap:8px; margin:6px 0 8px; }
+  .chip-count{ font-size:0.78rem; color:var(--muted); }
+  .chip-list{ display:flex; flex-wrap:wrap; gap:6px; }
+  .chip-hint{ font-size:0.82rem; color:var(--muted); }
+  .chip-list label.chip{
+    display:inline-flex; align-items:center; gap:6px; margin:0; cursor:pointer;
+    padding:6px 12px; border-radius:999px; border:1px solid var(--leather);
+    color:var(--leather); background:transparent; font-size:0.78rem; font-weight:600; user-select:none;
+  }
+  .chip-list label.chip input{ display:none; }
+  .chip-list label.chip.on{ background:var(--leather); color:var(--paper); }
   .mode-toggle{ display:inline-flex; gap:6px; margin-bottom:16px; }
   .mode-toggle button{
     font-family:'Inter',sans-serif; font-weight:600; font-size:0.85rem;
@@ -656,8 +667,13 @@
           <button data-dept="SOFTLINE">Softline</button>
         </div>
         <div>
-          <label>Sub-Department</label>
-          <select id="summary-sub-dept" disabled style="max-width:280px;"></select>
+          <label>Sub-Department <span style="font-weight:400;color:var(--muted);">(tick one or more)</span></label>
+          <div class="chip-tools">
+            <button type="button" class="btn btn-ghost btn-small" id="btn-sub-all">Select All</button>
+            <button type="button" class="btn btn-ghost btn-small" id="btn-sub-none">Clear</button>
+            <span id="summary-sub-count" class="chip-count"></span>
+          </div>
+          <div class="chip-list" id="summary-sub-list"><span class="chip-hint">Select a Main Department first.</span></div>
         </div>
         <div class="actions-row">
           <button class="btn btn-primary" id="btn-generate-summary">Generate Summary</button>
@@ -692,7 +708,7 @@
       <div id="admin-lock" class="card lock-screen">
         <h2 class="section-title" style="justify-content:center;">Admin Access</h2>
         <p style="color:var(--muted);font-size:0.85rem;">Enter admin password to continue.</p>
-        <input type="password" id="admin-pass" maxlength="4">
+        <input type="password" id="admin-pass" maxlength="4" autocomplete="new-password" autocapitalize="off" spellcheck="false" inputmode="numeric">
         <div class="actions-row" style="justify-content:center;">
           <button class="btn btn-primary" id="btn-admin-login">Unlock</button>
         </div>
@@ -919,7 +935,6 @@ function populateSubDeptSelect(selectEl, options, allLabel){
 populateSubDeptSelect(document.getElementById("f-sub-dept-select"));
 populateSubDeptSelect(document.getElementById("b-sub-select"));
 populateSubDeptSelect(document.getElementById("d-sub-dept-select"));
-populateSubDeptSelect(document.getElementById("summary-sub-dept"));
 
 function daysAgo(iso){
   if(!iso) return Infinity;
@@ -1680,6 +1695,17 @@ document.getElementById("btn-complete").addEventListener("click", async () => {
 /* =========================================================
    ADMIN
    ========================================================= */
+// Enter unlocks; the field is always emptied when the tab opens so a browser-saved password can't sit in it
+document.getElementById("admin-pass").addEventListener("keydown", (e) => {
+  if(e.key === "Enter"){ e.preventDefault(); document.getElementById("btn-admin-login").click(); }
+});
+document.querySelectorAll('[data-tab="admin"]').forEach(b => b.addEventListener("click", () => {
+  const ap = document.getElementById("admin-pass");
+  if(document.getElementById("admin-lock").style.display !== "none"){
+    ap.value = "";
+    setTimeout(() => { ap.value = ""; ap.focus(); }, 60);
+  }
+}));
 document.getElementById("btn-admin-login").addEventListener("click", () => {
   const val = document.getElementById("admin-pass").value.trim();
   const msg = document.getElementById("admin-msg");
@@ -1993,22 +2019,52 @@ document.getElementById("btn-print-report").addEventListener("click", () => {
    ========================================================= */
 let currentSummaryDept = null;
 
+function selectedSummarySubs(){
+  return [...document.querySelectorAll("#summary-sub-list input:checked")].map(i => i.value);
+}
+function updateSummarySubCount(){
+  const total = document.querySelectorAll("#summary-sub-list input").length;
+  const n = selectedSummarySubs().length;
+  document.getElementById("summary-sub-count").textContent = total ? `${n} of ${total} selected` : "";
+  document.querySelectorAll("#summary-sub-list label.chip").forEach(l => l.classList.toggle("on", l.querySelector("input").checked));
+}
+function buildSummarySubList(options){
+  const box = document.getElementById("summary-sub-list");
+  box.innerHTML = "";
+  options.forEach(name => {
+    const lab = document.createElement("label");
+    lab.className = "chip";
+    lab.innerHTML = `<input type="checkbox"><span></span>`;
+    lab.querySelector("input").value = name;
+    lab.querySelector("span").textContent = name;
+    lab.querySelector("input").addEventListener("change", updateSummarySubCount);
+    box.appendChild(lab);
+  });
+  updateSummarySubCount();
+}
+document.getElementById("btn-sub-all").addEventListener("click", () => {
+  document.querySelectorAll("#summary-sub-list input").forEach(i => i.checked = true);
+  updateSummarySubCount();
+});
+document.getElementById("btn-sub-none").addEventListener("click", () => {
+  document.querySelectorAll("#summary-sub-list input").forEach(i => i.checked = false);
+  updateSummarySubCount();
+});
+
 document.querySelectorAll("#summary-dept-row button").forEach(btn => {
   btn.addEventListener("click", () => {
     document.querySelectorAll("#summary-dept-row button").forEach(b=>b.classList.remove("active"));
     btn.classList.add("active");
     currentSummaryDept = btn.dataset.dept;
-    const subSel = document.getElementById("summary-sub-dept");
-    const options = currentSummaryDept === "HARDLINE" ? HARDLINE_SUB_DEPTS : SOFTLINE_SUB_DEPTS;
-    populateSubDeptSelect(subSel, options, `ALL ${currentSummaryDept} SUB-DEPARTMENTS`);
-    subSel.disabled = false;
+    buildSummarySubList(subDeptListFor(currentSummaryDept));
   });
 });
 
 document.getElementById("btn-generate-summary").addEventListener("click", async () => {
   const start = document.getElementById("summary-start").value;
   const end = document.getElementById("summary-end").value;
-  const subDept = document.getElementById("summary-sub-dept").value;
+  const picked = selectedSummarySubs();
+  const totalSubs = document.querySelectorAll("#summary-sub-list input").length;
   const msg = document.getElementById("summary-msg");
 
   if(!start || !end){
@@ -2023,20 +2079,22 @@ document.getElementById("btn-generate-summary").addEventListener("click", async 
     msg.className = "msg error"; msg.textContent = "Please select a Main Department.";
     return;
   }
-  if(!subDept){
-    msg.className = "msg error"; msg.textContent = "Please select a Sub-Department.";
+  if(picked.length === 0){
+    msg.className = "msg error"; msg.textContent = "Please tick at least one Sub-Department (or use Select All).";
     return;
   }
 
   msg.className = "msg"; msg.textContent = "Generating summary...";
 
-  const subDeptFilter = subDept === "ALL" ? "" : subDept;
+  // every box ticked = the whole department, so no sub-department restriction is sent
+  const allPicked = picked.length === totalSubs;
+  const subDept = allPicked ? "ALL" : picked.join(", ");
 
   let resp;
   try{
     resp = await callApi("listSummary", {
       startDate: start, endDate: end,
-      mainDepartment: currentSummaryDept, subDepartment: subDeptFilter
+      mainDepartment: currentSummaryDept, subDepartments: allPicked ? [] : picked
     });
   } catch(err){
     msg.className = "msg error"; msg.textContent = "Error: " + err.message; return;
