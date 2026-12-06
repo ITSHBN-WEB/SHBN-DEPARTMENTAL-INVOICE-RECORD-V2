@@ -891,6 +891,14 @@ const SOFTLINE_SUB_DEPTS = [
   "BABY / INFANT","BABY ACCESSORIES","CHILDREN"
 ];
 
+// Sub-departments offered for a Main Department (EG keeps the full list so
+// old EG records can still be viewed/edited).
+function subDeptListFor(mainDept){
+  if(mainDept === "HARDLINE") return HARDLINE_SUB_DEPTS;
+  if(mainDept === "SOFTLINE") return SOFTLINE_SUB_DEPTS;
+  return SUB_DEPT_OPTIONS;
+}
+
 function populateSubDeptSelect(selectEl, options, allLabel){
   const list = options || SUB_DEPT_OPTIONS;
   selectEl.innerHTML = "";
@@ -953,6 +961,7 @@ function applyDeptControls(mainVal, sel, inp){
     sel.style.display = "none"; sel.disabled = true; sel.value = "";
     inp.classList.remove("brand-input"); inp.value = "";
   } else if(mainVal){
+    populateSubDeptSelect(sel, subDeptListFor(mainVal));
     sel.style.display = ""; sel.disabled = false; sel.value = "";
     inp.classList.add("brand-input"); inp.value = "";
   } else {
@@ -1426,6 +1435,11 @@ function setDetailSubDeptField(mainDept, subDeptValue){
     inp.classList.remove("brand-input");
     inp.value = subDeptValue || "";
   } else {
+    populateSubDeptSelect(sel, subDeptListFor(mainDept));
+    // an older record may carry a sub-department outside its group; keep it visible rather than blanking it
+    if(subDeptValue && ![...sel.options].some(o => o.value === subDeptValue)){
+      const o = document.createElement("option"); o.value = subDeptValue; o.textContent = subDeptValue; sel.appendChild(o);
+    }
     sel.style.display = "";
     inp.classList.add("brand-input");
     sel.value = subDeptValue || "";
