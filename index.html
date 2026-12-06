@@ -462,7 +462,6 @@
               <option value="">-- SELECT --</option>
               <option value="HARDLINE">HARDLINE</option>
               <option value="SOFTLINE">SOFTLINE</option>
-              <option value="EG">EG</option>
               <option value="CONSIGNMENT">CONSIGNMENT</option>
             </select>
           </div>
@@ -518,7 +517,6 @@
                   <option value="">-- SELECT --</option>
                   <option value="HARDLINE">HARDLINE</option>
                   <option value="SOFTLINE">SOFTLINE</option>
-                  <option value="EG">EG</option>
                   <option value="CONSIGNMENT">CONSIGNMENT</option>
                 </select>
               </div>
@@ -874,17 +872,19 @@ async function callApi(action, payload = {}, retries = 2){
    Helpers
    ========================================================= */
 const SUB_DEPT_OPTIONS = [
+  // HARDLINE group
   "BATTERY","HOUSEHOLD","ELECTRICAL","HARDWARE","CAR ACCESSORIES","STATIONERY",
-  "SPORTS","TOYS","GIFT","FESTIVAL","LINEN FURNISHING","LUGGAGE","SLIPPERS",
-  "BACK TO SCHOOL","LADIES","GENTS","GENTS' FOOTWEAR","BABY / INFANT",
+  "SPORTS","TOYS","GIFT","FESTIVAL","FURNITURE","GARDENING","LINEN FURNISHING","LUGGAGE",
+  // SOFTLINE group
+  "SLIPPERS","BACK TO SCHOOL","LADIES","GENTS","GENTS' FOOTWEAR","BABY / INFANT",
   "BABY ACCESSORIES","CHILDREN"
 ];
 
 // Used only by the Invoice Summary tab's Sub-Department filter, which
 // narrows the list based on the chosen Main Department.
 const HARDLINE_SUB_DEPTS = [
-  "BATTERY","HOUSEHOLD","ELECTRICAL","HARDWARE","CAR ACCESSORIES",
-  "STATIONERY","SPORTS","TOYS","GIFT","FESTIVAL","LINEN FURNISHING","LUGGAGE"
+  "BATTERY","HOUSEHOLD","ELECTRICAL","HARDWARE","CAR ACCESSORIES","STATIONERY",
+  "SPORTS","TOYS","GIFT","FESTIVAL","FURNITURE","GARDENING","LINEN FURNISHING","LUGGAGE"
 ];
 const SOFTLINE_SUB_DEPTS = [
   "SLIPPERS","BACK TO SCHOOL","LADIES","GENTS","GENTS' FOOTWEAR",
@@ -1437,6 +1437,9 @@ function openDetail(row){
   editMode = false;
   document.getElementById("d-date").value = row.date || "";
   document.getElementById("d-supplier").value = row.supplier || "";
+  // EG is retired as a choice: it only stays selectable on records that are already EG
+  const egOpt = document.querySelector('#d-main-dept option[value="EG"]');
+  if(egOpt) egOpt.disabled = (row.main_department !== "EG");
   document.getElementById("d-main-dept").value = row.main_department || "";
   setDetailSubDeptField(row.main_department, row.sub_department);
   document.getElementById("d-inv").value = row.inv_odo_no || "";
@@ -2127,6 +2130,7 @@ function renderHome(counts, recent){
   grid.innerHTML = "";
   HOME_DEPTS.forEach(d => {
     const n = counts[d.key] || 0;
+    if(d.key === "EG" && n === 0) return;   // EG is retired; only show it while old EG invoices are still pending
     const card = document.createElement("div");
     card.className = "pending-card";
     card.innerHTML = `
